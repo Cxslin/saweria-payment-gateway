@@ -1,4 +1,4 @@
-# 🔍 Saweria.co Teardown — API Map & Payment Gateway Notes
+# 💳 Saweria Payment Gateway & API Teardown
 
 <p align="center">
   <img src="https://img.shields.io/badge/Next.js-Frontend-black.svg?style=for-the-badge&logo=next.js&logoColor=white" alt="Next.js" />
@@ -8,12 +8,9 @@
   <img src="https://img.shields.io/badge/Type-Reverse%20Engineering-purple.svg?style=for-the-badge" alt="Reverse Engineering" />
 </p>
 
-Dokumentasi hasil pembongkaran **saweria.co** (frontend Next.js) dan API **backend.saweria.co**, lengkap dengan bundle JavaScript asli, halaman yang di-scrape, dan tooling client (payment intent QRIS, verifikasi webhook, capture sesi).
+Toolkit pembayaran **Saweria** sekaligus dokumentasi API `backend.saweria.co` hasil pembongkaran bundle Next.js `saweria.co`. Berisi client payment intent QRIS, verifikasi webhook HMAC, capture sesi, dan peta endpoint lengkap.
 
-- **Tanggal:** 10 Desember 2026
-- **Build frontend:** `dChcM7LByRV4ER8-ZQtkP`
-- **Akun uji:** `ConvertSW` (tier BASIC)
-- **Metode:** analisis statis bundle, fetch endpoint publik, uji endpoint terautentikasi dengan token sesi sendiri, unit test signature webhook. Tanpa observasi browser/runtime otomatis.
+Build frontend yang dianalisis: `dChcM7LByRV4ER8-ZQtkP`. Metode: analisis statis bundle, fetch endpoint publik, uji endpoint terautentikasi dengan sesi sendiri, unit test signature webhook.
 
 ---
 
@@ -30,12 +27,91 @@ scripts/    saweria_gateway.js               client API + webhook server
 
 ---
 
+## 🚀 Instalasi
+
+Prasyarat: **Node.js 18+** (fetch/AbortSignal bawaan), akun Saweria, dan Termux atau Linux.
+
+```bash
+git clone https://github.com/Cxslin/saweria-payment-gateway.git
+cd saweria-payment-gateway
+node --version   # pastikan v18 atau lebih baru
+```
+
+Tidak ada dependency eksternal, jadi **tidak perlu** `npm install`.
+
+---
+
+## 📖 Penggunaan
+
+### 1. Ambil sesi (token Bearer)
+
+Login Saweria dijaga Cloudflare Turnstile, jadi token diambil sekali dari browser:
+
+```bash
+# Opsi A: login langsung (email + password + token Turnstile)
+node scripts/saweria-login-capture.js
+
+# Opsi B: tempel token Bearer yang sudah ada
+node scripts/saweria-login-capture.js --token "<bearer-token>"
+
+# Opsi C: tempel lewat stdin
+node scripts/saweria-login-capture.js --from-browser
+
+# Cek sesi tersimpan
+node scripts/saweria-login-capture.js --show
+```
+
+Token Turnstile didapat dari browser di `https://saweria.co/login` setelah captcha hijau:
+
+```js
+document.querySelector('[name="cf-turnstile-response"]').value
+```
+
+Bookmarklet `scripts/saweria-token-bookmarklet.txt` bisa mengambil token langsung dari localStorage saat kamu sudah login di browser (di address bar mobile, ketik `java` dulu sebelum paste).
+
+Sesi disimpan di `saweria-session.json` (chmod 600) dan divalidasi lewat `GET donations/balance`.
+
+### 2. Client gateway
+
+```bash
+# Profil publik (default: username dari token)
+node scripts/saweria_gateway.js profile [username]
+
+# Saldo akun
+node scripts/saweria_gateway.js balance
+
+# Riwayat transaksi masuk / keluar
+node scripts/saweria_gateway.js transactions [page]
+node scripts/saweria_gateway.js outgoing [page]
+
+# Hitung total + fee sebelum bayar
+node scripts/saweria_gateway.js calc <username> --amount 10000 --payment qris
+
+# Buat intent pembayaran QRIS (menghasilkan qr_string + route)
+node scripts/saweria_gateway.js donate <username> --amount 1000 --payment qris \
+  --from Nama --email a@b.c --phone 0812... --message "order 123"
+```
+
+`donate` membuat intent nyata di halaman Saweria target: `qris` mengembalikan `qr_string` dan route `/qris/snap/<id>`, VA ke `/va/snap/<id>`, e-wallet ke `redirect_url`/`/open-ovo`.
+
+### 3. Webhook server
+
+```bash
+node scripts/saweria_gateway.js serve --port 8080 --key <streaming_key> --out webhooks.jsonl
+```
+
+Server menerima callback Saweria, memverifikasi `Saweria-Callback-Signature` (HMAC-SHA256), lalu mencatat event ke `webhooks.jsonl`. Streaming key ada di dashboard Saweria → Integrations → Webhooks; URL publik server ini didaftarkan di sana.
+
+Header signature = `HMAC-SHA256(streaming_key, version + id + amount_raw + donator_name + donator_email)`, urutan field sensitif.
+
+---
+
 ## 🏗️ Arsitektur
 
 - **Frontend** `saweria.co`: Next.js + Chakra UI, i18n `id`/`ja`/`en`, 150+ route (`/transactions`, `/transactions/cashout`, `/toko`, `/wishlist`, `/overlays/*`, `/widgets/*`, `/docs/webhook`, `/admin/integrations`, …).
 - **API** `backend.saweria.co`: Bearer token di header `Authorization`; sesi web disimpan di localStorage dan dilampirkan fetch wrapper di bundle.
-- **Pembayaran:** Midtrans Snap di sisi Saweria (route web `/qris/snap/<id>`, `/va/snap/<id>`, `/receipt/snap/<id>`). QRIS yang dikembalikan API berisi payload Xendit (`qr_string`).
-- **Captcha login:** Cloudflare Turnstile (`#turnstile-widget`, sitekey `0x4AAAAAABdD0SArXy9tgW81`, field `cf-turnstile-response`). Tanpa token, `POST auth/login` → `CAPTCHA_INVALID`.
+- **Pembayaran:** Midtrans Snap di sisi Saweria (`/qris/snap/<id>`, `/va/snap/<id>`, `/receipt/snap/<id>`); `qr_string` yang dikembalikan berisi payload Xendit.
+- **Captcha login:** Cloudflare Turnstile (`#turnstile-widget`, sitekey `0x4AAAAAABdD0SArXy9tgW81`, field `cf-turnstile-response`); tanpa token `POST auth/login` → `CAPTCHA_INVALID`.
 
 ---
 
@@ -101,28 +177,7 @@ Profil publik memuat: `challenge, currency, description, has_store, has_wishlist
   "payment_type": "qris", "user_id": "<uuid akun>" } }
 ```
 
-> 📝 `customer_info` **ditimpa identitas akun pemilik token** (respons mencatat `donator.first_name` = username akun). Identitas donatur tidak ditentukan payload pada request ber-autentikasi.
-
-**Routing hasil:** `qris` → `/qris/snap/<id>`, `wechat_pay` → `/wechat/<payment_id>`, `ovo` → `/open-ovo`, VA → `/va/snap/<id>`, e-wallet lain → `redirect_url`.
-
-### Webhook (jalur integrasi resmi)
-
-Saweria `POST` JSON ke URL milikmu dengan header `Saweria-Callback-Signature`:
-
-```json
-{ "version": "string", "created_at": "string", "id": "string",
-  "amount_raw": 10000, "cut": -500, "donator_name": "string",
-  "donator_email": "string", "donator_is_user": true, "message": "string" }
-```
-
-Verifikasi signature (HMAC-SHA256, key = *streaming key* dari dashboard → Integrations → Webhooks):
-
-```python
-msg = "".join([version, id, amount_raw, donator_name, donator_email]).encode()
-signature = hmac.new(key=streaming_key.encode(), msg=msg, digestmod=sha256).hexdigest()
-```
-
-Urutan field **order sensitive** terhadap body callback. Implementasi Node ada di `scripts/saweria_gateway.js` (`verifyWebhookSignature`, subcommand `serve`).
+> 📝 `customer_info` **ditimpa identitas akun pemilik token** pada request ber-autentikasi; identitas donatur tidak ditentukan payload.
 
 ---
 
@@ -135,14 +190,9 @@ Urutan field **order sensitive** terhadap body callback. Implementasi Node ada d
 
 ---
 
-## 🔒 Keamanan
+## 🔒 Keamanan & Batasan
 
-File berikut **sengaja tidak disertakan**: sesi/token (`saweria-session.json`), cookie, header login, respons login, dan data transaksi mentah. Semua artefak di paket ini berasal dari halaman publik atau bundle publik.
-
----
-
-## 🚧 Batasan
-
+- File rahasia **sengaja tidak disertakan**: sesi/token (`saweria-session.json`), cookie, header login, respons login, dan data transaksi mentah. Semua artefak di paket ini berasal dari halaman publik atau bundle publik.
 - Analisis statis bundle minified; simbol termanggle sehingga beberapa detail (mis. nama key localStorage) tidak dapat dipastikan statis.
 - Tidak ada observasi runtime browser; perilaku widget/overlay tidak diverifikasi.
 - Endpoint diverifikasi per 10 Desember 2026; Saweria dapat berubah kapan saja.
