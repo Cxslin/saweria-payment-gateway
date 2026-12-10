@@ -1,0 +1,11 @@
+Saweria token bookmarklet
+Run this in a browser tab on saweria.co while logged in. It finds the Authorization
+token in localStorage and copies it to the clipboard (or shows it if clipboard is blocked).
+
+javascript:(()=>{let t=null,k=null;for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i);let v;try{v=localStorage.getItem(key)}catch{continue}const m=String(v).match(/Bearer[%20\s]+[A-Za-z0-9._~+/=-]{20,}|"token"\s*:\s*"([^"]{20,})"/);if(m){t=(m[1]||m[0]).replace(/^Bearer[%20\s]+/,'').replace(/^"token"\s*:\s*"/,'').replace(/"$/,'');k=key;break}}if(!t){alert('token not found in localStorage - open DevTools > Application > Local Storage and look manually');return}const out='SAWERIA_TOKEN='+t;navigator.clipboard?.writeText(out).then(()=>alert('copied '+out.slice(0,25)+'... (key: '+k+')')).catch(()=>prompt('token (key '+k+'):',out));})();
+
+Notes
+- Mobile browsers strip "javascript:" when pasting into the address bar. Type "java"
+  manually first, or save it as a bookmark and tap it.
+- Then in Termux:  node saweria-login-capture.js --token "<token>"   (or --from-browser to paste)
+- The token is a bearer credential: treat it like a password. File is chmod 600.
