@@ -135,17 +135,6 @@ Urutan field **order sensitive** terhadap body callback. Implementasi Node ada d
 
 ---
 
-## 🤖 Integrasi Bot WhatsApp (~/botwa)
-
-Gateway lama (Pakasir, mati) diganti Saweria:
-
-- `lib/saweria.js` (baru): `createQris`, `findPaid`, `findPaidById`, `listTransactions`, `resolveAccountId`.
-- `config.js`: blok `pakasir` → `saweria` (username, sessionFile, harga, minimal deposit).
-- `plugins/order.js`, `plugins/reseller.js`, `plugins/buypoin.js`: pembuatan QRIS + polling diganti; log Telegram diperbarui.
-- Token dibaca dari env `SAWERIA_TOKEN` atau `~/saweria-re/saweria-session.json` (tidak disimpan di project).
-
----
-
 ## 🔒 Keamanan
 
 File berikut **sengaja tidak disertakan**: sesi/token (`saweria-session.json`), cookie, header login, respons login, dan data transaksi mentah. Semua artefak di paket ini berasal dari halaman publik atau bundle publik.
